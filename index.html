@@ -275,7 +275,7 @@ mark{background:var(--yellow);color:var(--ink);padding:0 2px;border-radius:3px}
 /* ========== 저장소 ========== */
 let fbUser=null,fbDb=null,fbState="idle",unsubSnap=null,pushTimer=null;
 function schedulePush(){if(!fbUser||!fbDb)return;clearTimeout(pushTimer);pushTimer=setTimeout(pushNow,600);}
-const APP_VER='v20';
+const APP_VER='v21';
 const KEY='dayplanner.v1';
 const PALETTE=["#ffd93d","#8ee3c8","#ffb3d1","#c9b6ff","#ffc09f","#d4f37a","#9fd3ff","#ff8c82","#7fe0e6","#ffb347","#f0e6c8","#ffffff"];
 const OLD_COLORS={"#ff5a5f":"#ffd93d","#ff9f1c":"#8ee3c8","#b455f5":"#ffb3d1","#ffb3c6":"#c9b6ff","#f5c518":"#ffc09f","#8bc34a":"#d4f37a","#4dd0e1":"#9fd3ff","#2fb37b":"#8ee3c8","#2f7cf6":"#9fd3ff","#7b61ff":"#c9b6ff","#ff7ab6":"#ffb3d1","#8d6e63":"#ffb347","#607d8b":"#f0e6c8","#111111":"#ffffff"};
@@ -485,9 +485,20 @@ function render(){
   if(state.menu)html+=renderMenu();
   if(state.month)html+=renderMonth();
   if(state.sheet)html+=renderSheet();
+  const oside=document.querySelector('.memoside');const sideY=oside?oside.scrollTop:0;
+  const omemo=document.getElementById('daymemo');
+  const memoY=omemo?omemo.scrollTop:0;
+  const memoFocus=!!omemo&&document.activeElement===omemo;
+  const memoSel=omemo?[omemo.selectionStart,omemo.selectionEnd]:null;
   app.classList.toggle('wide',state.view==='memo');
   app.innerHTML=html;
   window.scrollTo(0,y);
+  if(sideY){const e2=document.querySelector('.memoside');if(e2)e2.scrollTop=sideY;}
+  const m2=document.getElementById('daymemo');
+  if(m2){
+    if(memoFocus){m2.focus();try{m2.setSelectionRange(memoSel[0],memoSel[1]);}catch(e){}}
+    if(memoY)m2.scrollTop=memoY;   // 커서를 옮기면 스크롤이 따라가므로 자리 맞추기는 마지막에
+  }
   if(sy){const sh=document.querySelector('.sheet');if(sh)sh.scrollTop=sy;}
   shownSheet=state.sheet;
   bindDrag();bindSwipe();
@@ -1188,6 +1199,7 @@ function clean(o){return JSON.parse(JSON.stringify(o));}
 function busyTyping(){
   const a=document.activeElement;
   if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable))return true;
+  if(state.view==='memo')return true;
   return !!state.sheet;
 }
 function markGone(id){db.gone=db.gone||{};db.gone[id]=Date.now();}
@@ -1195,6 +1207,31 @@ function gonePrune(g,reset){
   const now=Date.now();const out={};
   Object.keys(g||{}).forEach(k=>{const t=g[k];if(typeof t!=='number')return;if(t<=reset)return;if(now-t>180*86400000)return;out[k]=t;});
   return out;
+}
+/* 두 자료가 '내용상' 같은지 본다 (칸 순서가 달라졌다고 다르다고 하면 끝없이 주고받게 된다) */
+function canon(v){
+  if(Array.isArray(v)){
+    const arr=v.map(canon);
+    if(v.length&&v.every(x=>x&&typeof x==='object'&&x.id))arr.sort((a,b)=>String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0);
+    return arr;
+  }
+  if(v&&typeof v==='object'){
+    const o={};
+    Object.keys(v).sort().forEach(k=>{
+      const c=canon(v[k]);
+      // 빈 칸과 아예 없는 칸은 같은 뜻으로 본다 (gone:{} 같은 게 생겼다고 다르다고 하면 안 된다)
+      if(c===undefined||c===null||c===false||c===0||c==='')return;
+      if(Array.isArray(c)){if(!c.length)return;}
+      else if(typeof c==='object'&&!Object.keys(c).length)return;
+      o[k]=c;
+    });
+    return o;
+  }
+  return v;
+}
+function sameDb(a,b){
+  try{return JSON.stringify(canon(Object.assign({},a,{updatedAt:0})))===JSON.stringify(canon(Object.assign({},b,{updatedAt:0})));}
+  catch(e){return false;}
 }
 function mergeDb(r,l){
   const rNew=(r.updatedAt||0)>=(l.updatedAt||0);
@@ -1263,8 +1300,7 @@ async function startSync(){
     if(!s.exists||s.metadata.hasPendingWrites)return;
     const d=s.data();if(!d||!d.db)return;
     const merged=mergeDb(d.db,db);
-    const sameAsMine=JSON.stringify(Object.assign({},merged,{updatedAt:0}))===JSON.stringify(Object.assign({},db,{updatedAt:0}));
-    if(sameAsMine)return;
+    if(sameDb(merged,db))return;
     db=merged;save();if(!busyTyping())render();
   },e=>console.warn("snapshot",e));
   fbState="on";render();dailyCloudSnap();toast("기기 연동이 켜졌어요");
@@ -1281,7 +1317,7 @@ function pushNow(){
     const rd=s.exists&&s.data()&&s.data().db;
     if(rd){
       const m=mergeDb(rd,db);
-      if(JSON.stringify(Object.assign({},m,{updatedAt:0}))!==JSON.stringify(Object.assign({},db,{updatedAt:0}))){
+      if(!sameDb(m,db)){
         db=m;try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){}
       }
     }
