@@ -220,6 +220,18 @@ mark{background:var(--yellow);color:var(--ink);padding:0 2px;border-radius:3px}
 .catpick button.on{opacity:1;box-shadow:var(--sh2);transform:rotate(-2deg)}
 
 /* month picker */
+.mcal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:14px 0 12px}
+.mcal .h{font-size:12px;color:var(--muted);font-weight:700;text-align:center;padding-bottom:2px}
+.mcal .h.sat{color:var(--blue)}.mcal .h.sun{color:var(--red)}
+.mcal .c{min-height:52px;border:2px solid var(--ink);border-radius:11px;background:var(--paper);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;padding:4px 0}
+.mcal .c.other{opacity:.32}
+.mcal .c.sel{background:var(--yellow);box-shadow:var(--sh2)}
+.mcal .c .dn{font-size:14px;font-weight:800;width:22px;height:22px;display:flex;align-items:center;justify-content:center}
+.mcal .c.sat .dn{color:var(--blue)}
+.mcal .c.sun .dn{color:var(--red)}
+.mcal .c.today .dn{background:var(--ink);color:#fff;border-radius:50%}
+.mcal .c .cn{min-width:20px;height:17px;border:1.5px solid var(--ink);border-radius:999px;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 5px;background:var(--paper)}
+.mcal .c .cn.zero{border:0;background:none}
 .mgrid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;row-gap:6px}
 .mgrid .h{font-size:12px;color:var(--muted);padding:6px 0;font-weight:700}
 .mgrid .d{height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;font-size:15px;cursor:pointer;position:relative;font-weight:600}
@@ -283,7 +295,7 @@ mark{background:var(--yellow);color:var(--ink);padding:0 2px;border-radius:3px}
 /* ========== 저장소 ========== */
 let fbUser=null,fbDb=null,fbState="idle",unsubSnap=null,pushTimer=null;
 function schedulePush(){if(!fbUser||!fbDb)return;clearTimeout(pushTimer);pushTimer=setTimeout(pushNow,600);}
-const APP_VER='v22';
+const APP_VER='v23';
 const KEY='dayplanner.v1';
 const PALETTE=["#ffd93d","#8ee3c8","#ffb3d1","#c9b6ff","#ffc09f","#d4f37a","#9fd3ff","#ff8c82","#7fe0e6","#ffb347","#f0e6c8","#ffffff"];
 const OLD_COLORS={"#ff5a5f":"#ffd93d","#ff9f1c":"#8ee3c8","#b455f5":"#ffb3d1","#ffb3c6":"#c9b6ff","#f5c518":"#ffc09f","#8bc34a":"#d4f37a","#4dd0e1":"#9fd3ff","#2fb37b":"#8ee3c8","#2f7cf6":"#9fd3ff","#7b61ff":"#c9b6ff","#ff7ab6":"#ffb3d1","#8d6e63":"#ffb347","#607d8b":"#f0e6c8","#111111":"#ffffff"};
@@ -515,20 +527,55 @@ function topbar(title,right){
   return `<div class="topbar"><button class="iconbtn" data-act="back">‹</button><div class="title">${esc(title)}</div>${right||'<span style="width:44px"></span>'}</div>`;
 }
 
+/* 한 달 달력 (홈) */
+const calMonth=()=>db.settings.calMode!=='week';
+function shiftMonth(s,k){
+  const d=parse(s),day=d.getDate();
+  const t=new Date(d.getFullYear(),d.getMonth()+k,1);
+  const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();
+  t.setDate(Math.min(day,last));
+  return fmt(t);
+}
+function renderHomeCal(){
+  const dd=parse(state.date),y=dd.getFullYear(),m=dd.getMonth();
+  const first=new Date(y,m,1);
+  const startK=(first.getDay()+6)%7;                       // 월요일 시작
+  const days=new Date(y,m+1,0).getDate();
+  const cells=Math.ceil((startK+days)/7)*7;
+  const start=addDays(fmt(first),-startK);
+  const t=today();
+  let h=`<div class="weekhead"><button class="wtitle" data-act="today"><span class="dot"></span>${y}년 ${m+1}월</button>
+      <button class="pillbtn" data-act="calmode">주</button><button class="pillbtn" data-act="prevmon">‹</button><button class="pillbtn" data-act="nextmon">›</button></div>`;
+  h+=`<div class="mcal">`;
+  ['월','화','수','목','금','토','일'].forEach((x,i)=>{h+=`<div class="h ${i===5?'sat':i===6?'sun':''}">${x}</div>`;});
+  for(let i=0;i<cells;i++){
+    const d=addDays(start,i),p=parse(d),dow=p.getDay();
+    const n=undoneCount(d);
+    const its=itemsFor(d).filter(x=>!x.done);
+    const color=n?catColor(its[0].catId):'';
+    const cls=[p.getMonth()!==m?'other':'',d===state.date?'sel':'',d===t?'today':'',dow===6?'sat':dow===0?'sun':''].filter(Boolean).join(' ');
+    h+=`<div class="c ${cls}" data-act="pickday" data-date="${d}"><span class="dn">${p.getDate()}</span>${n?`<span class="cn" style="background:${color}">${n}</span>`:`<span class="cn zero"></span>`}</div>`;
+  }
+  h+=`</div>`;
+  return h;
+}
 function renderHome(){
   const days=weekDays(state.date);
   let h=`<div class="topbar"><button class="iconbtn" data-act="search" aria-label="검색"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button><div class="title">굿바이브</div><button class="iconbtn" data-act="menu">☰</button></div>`;
-  h+=`<div class="weekhead"><button class="wtitle" data-act="today"><span class="dot"></span>${weekLabel(state.date)}</button>
-      <button class="pillbtn" data-act="month">월</button><button class="pillbtn" data-act="prevweek">‹</button><button class="pillbtn" data-act="nextweek">›</button></div>`;
-  h+=`<div class="weekstrip">`+days.map(d=>{
-    const dow=parse(d).getDay();const n=undoneCount(d);const cls=dow===6?'sat':dow===0?'sun':'';
-    const items=itemsFor(d).filter(i=>!i.done);
-    const color=n?catColor(items[0].catId):'#fff';
-    return `<div class="wd ${d===state.date?'sel':''}" data-act="pickday" data-date="${d}">
-      <div class="dow ${cls}">${DOW[dow]}</div>
-      <div class="badge ${n?'':'zero'}" style="background:${n?color:'#fff'}"><div class="n">${n}</div></div>
-      <div class="num ${cls}">${parse(d).getDate()}</div></div>`;
-  }).join('')+`</div>`;
+  if(calMonth())h+=renderHomeCal();
+  else{
+    h+=`<div class="weekhead"><button class="wtitle" data-act="today"><span class="dot"></span>${weekLabel(state.date)}</button>
+        <button class="pillbtn" data-act="calmode">월</button><button class="pillbtn" data-act="prevweek">‹</button><button class="pillbtn" data-act="nextweek">›</button></div>`;
+    h+=`<div class="weekstrip">`+days.map(d=>{
+      const dow=parse(d).getDay();const n=undoneCount(d);const cls=dow===6?'sat':dow===0?'sun':'';
+      const items=itemsFor(d).filter(i=>!i.done);
+      const color=n?catColor(items[0].catId):'#fff';
+      return `<div class="wd ${d===state.date?'sel':''}" data-act="pickday" data-date="${d}">
+        <div class="dow ${cls}">${DOW[dow]}</div>
+        <div class="badge ${n?'':'zero'}" style="background:${n?color:'#fff'}"><div class="n">${n}</div></div>
+        <div class="num ${cls}">${parse(d).getDate()}</div></div>`;
+    }).join('')+`</div>`;
+  }
   const dmv=db.dayMemo[state.date]||'';const dmt=memoText(dmv).trim();
   h+=`<button class="daymemo ${dmt?'has':''}" data-act="daymemo">
     <div class="dm-head"><span class="dm-ico">✎</span><b>${kdateShort(state.date)} 메모</b><span class="chev">›</span></div>
@@ -1090,6 +1137,9 @@ app.addEventListener('click',e=>{
     case 'back':if(state.view==='memo')flushMemo();state.view='home';render();break;
     case 'go':state.menu=false;if(el.dataset.view==='addcat')openSheet({type:'cat'});else{state.view=el.dataset.view;render();}break;
     case 'update':forceUpdate();break;
+    case 'calmode':db.settings.calMode=calMonth()?'week':'month';save();render();break;
+    case 'prevmon':state.date=shiftMonth(state.date,-1);render();break;
+    case 'nextmon':state.date=shiftMonth(state.date,1);render();break;
     case 'fmt':fmtMemo(el.dataset.cmd);break;
     case 'daymemo':state.memoDate=state.date;state.view='memo';render();break;
     case 'memoprev':goMemo(addDays(memoDate(),-1));break;
